@@ -80,3 +80,85 @@ jobs:
 
       - name: Publish to npm
         run: npm publish
+
+  update-homebrew-tap:
+    name: Update Homebrew tap
+    needs: npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Generate Formula/start-claude.rb
+        id: formula
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TARBALL_URL="https://registry.npmjs.org/start-claude/-/start-claude-${VERSION}.tgz"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL "$TARBALL_URL" -o package.tgz; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Failed to download ${TARBALL_URL} after 5 attempts."
+              exit 1
+            fi
+            sleep 5
+          done
+          TARBALL_SHA="$(sha256sum package.tgz | awk '{print $1}')"
+          mkdir -p Formula
+          cat <<EOF > Formula/start-claude.rb
+          # frozen_string_literal: true
+
+          class StartClaude < Formula
+            desc "Manage and start Claude Code with profiles, load balancing, and transformers"
+            homepage "https://github.com/backrunner/start-claude"
+            url "${TARBALL_URL}"
+            sha256 "${TARBALL_SHA}"
+            license "MIT"
+
+            depends_on "node"
+
+            def install
+              system "npm", "install", *std_npm_args
+              bin.install_symlink libexec.glob("bin/*")
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/start-claude --version")
+            end
+          end
+          EOF
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: homebrew-formula
+          path: Formula/start-claude.rb
+      - name: Push Formula/start-claude.rb to personal Homebrew tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'backrunner/homebrew-tap' }}
+          VERSION: ${{ steps.formula.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "::warning title=Homebrew tap push skipped::Set HOMEBREW_TAP_TOKEN secret (PAT with contents:write on ${TAP_REPO}) to auto-update Formula/start-claude.rb."
+            exit 0
+          fi
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/${TAP_REPO}.git" tap-repo
+          mkdir -p tap-repo/Formula
+          cp Formula/start-claude.rb tap-repo/Formula/start-claude.rb
+          cd tap-repo
+          if git diff --quiet -- Formula/start-claude.rb && [ -z "$(git ls-files --others --exclude-standard Formula/start-claude.rb)" ]; then
+            echo "Homebrew formula in ${TAP_REPO} is already up to date."
+            exit 0
+          fi
+          git config user.name "BackRunner"
+          git config user.email "dev@backrunner.top"
+          git config commit.gpgsign false
+          git add Formula/start-claude.rb
+          git commit -m "chore(start-claude): update formula to v${VERSION}"
+          git push origin HEAD
