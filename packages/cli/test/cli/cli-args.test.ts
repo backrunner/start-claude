@@ -182,6 +182,8 @@ describe('cLI argument filtering', () => {
       expect(buildClaudeArgs({ model: 'Opus' })).toEqual(['--model', 'claude-opus-5'])
       expect(buildClaudeArgs({ model: 'fable' })).toEqual(['--model', 'claude-fable-5'])
       expect(buildClaudeArgs({ model: 'deepseek' })).toEqual(['--model', 'deepseek-v4-pro'])
+      expect(buildClaudeArgs({ model: 'deepseek-flash' })).toEqual(['--model', 'deepseek-flash'])
+      expect(buildClaudeArgs({ model: 'deepseek-v4-flash' })).toEqual(['--model', 'deepseek-flash'])
       expect(buildClaudeArgs({ model: 'kimi-highspeed' })).toEqual(['--model', 'kimi-k2.7-code-highspeed'])
       expect(buildClaudeArgs({ model: 'glm' })).toEqual(['--model', 'glm-5.2'])
     })
